@@ -13,6 +13,8 @@ every one takes `-R burythehammer/claude-code-plugins` explicitly. The repositor
 config; never re-resolve it from the working directory, which may be a worktree,
 a fork, or somewhere else entirely.
 
+`<plugin-root>` is the plugin root the skill gave you.
+
 An issue id looks like `#42`. A bare `42` means the same thing. Pull requests
 share the number space but are **not** a triage surface here: filter them out by
 using `gh issue` rather than `gh pr`, which does that for you.
@@ -21,14 +23,16 @@ using `gh issue` rather than `gh pr`, which does that for you.
 
 Before the first operation in a session:
 
+    gh --version
     gh auth status
     gh repo view burythehammer/claude-code-plugins --json viewerPermission,nameWithOwner,hasIssuesEnabled
 
-Stop and report if `gh` is missing or unauthenticated, if `viewerPermission` is
-below `WRITE`, or if `hasIssuesEnabled` is `false`. GitHub is the backend, not
-an optional mirror; there is no local fallback. This preflight writes nothing
-and leaves nothing behind. It is not the capability probe, which ran once at
-config time.
+Stop and report if `gh` is missing or older than 2.94.0, which brought
+`--parent` and `--blocked-by` to `gh issue create`, or is unauthenticated, if
+`viewerPermission` is below `WRITE`, or if `hasIssuesEnabled` is `false`. GitHub
+is the backend, not an optional mirror; there is no local fallback. This
+preflight writes nothing and leaves nothing behind. It is not the capability
+probe, which ran once at config time.
 
 ## Two axes: status vs triage labels
 
@@ -112,7 +116,7 @@ one in the same call:
 
 What triage verified is written on the spec, as a dated section at the end of
 its body, so it outlives the session. There is no per-section edit, so it is the
-whole-body edit in Conventions below:
+whole-body edit in `Conventions` below:
 
 1. `gh issue view <n> -R burythehammer/claude-code-plugins --json body`, immediately before writing.
 2. Append `## Update from triage (<ISO date>)` and the findings beneath it, or,
@@ -129,7 +133,7 @@ section. An earlier day's section is never edited. No findings means no section.
 A duplicate closes as a `wontfix` whose comment names the original, once what
 only the duplicate holds is carried into the original:
 
-1. Record triage findings (above) on the original. The section opens `Carried
+1. `Record triage findings` (above) on the original. The section opens `Carried
    from #<duplicate>:` and then lists the duplicate's criteria the original
    lacks and its findings, as a plain list rather than task items. Nothing
    unique to carry: skip this step.
@@ -165,25 +169,23 @@ the triage state is the spec's.
 
 A spec that already exists is redrafted in its own issue, never a new one:
 
-1. `gh issue view <n> -R burythehammer/claude-code-plugins --json title,body`, then post that body as
-   a comment, `gh issue comment <n> -R burythehammer/claude-code-plugins --body-file
-   .tfuk-specflow/tmp/<name>.md`, opening `The description before this
-   rewrite:`.
-2. Replace the body with the new draft. Write the title to
-   `.tfuk-specflow/tmp/<name>-title.txt` with the Write tool, holding the new
-   title where the draft retitles it and the current one where it does not, then
-   send both from files, so neither reaches a command line:
+1. Write the new draft to `.tfuk-specflow/tmp/<name>.md`, and the new title to
+   `.tfuk-specflow/tmp/<name>-title.txt`, both with the Write tool, where the
+   draft retitles the spec. Leave the title file out where it does not.
+2. Rewrite it in one call, so neither title nor body reaches a command line:
 
    ```bash
-   jq -n --rawfile title .tfuk-specflow/tmp/<name>-title.txt --rawfile body .tfuk-specflow/tmp/<name>.md \
-     '{title: ($title | rtrimstr("\n")), body: $body}' > .tfuk-specflow/tmp/github-issue.json
-   gh api --method PATCH repos/burythehammer/claude-code-plugins/issues/<n> --input .tfuk-specflow/tmp/github-issue.json
+   GH_REPO=burythehammer/claude-code-plugins python3 <plugin-root>/scripts/specflow-github.py rewrite <n> --body-file .tfuk-specflow/tmp/<name>.md \
+     [--title-file .tfuk-specflow/tmp/<name>-title.txt]
    ```
 
-   Labels and assignees stay as they are. Carry the body's `## Related specs`
-   section into the draft unchanged, since the body is replaced whole and the
-   section is where the relations live.
-3. Once the new set is published (The ticket set below), close the old set's
+   It posts the current body as a comment opening `The description before this
+   rewrite:`, then replaces the body and any title, and prints `{"number":
+   <n>}`. A comment that fails replaces nothing. Labels and assignees stay as
+   they are, and the old body's `## Related specs` section is appended to a new
+   body that has none, since the body is replaced whole and the section is
+   where the relations live.
+3. Once the new set is published (`The ticket set` below), close the old set's
    open tickets per `Close a spec's open tickets` above: only those read before
    the new set was cut, never a new one. Each comment reads `Closed by the
    rewrite of #<spec>: its new ticket set replaces this one.`
@@ -192,7 +194,7 @@ A spec that already exists is redrafted in its own issue, never a new one:
 
 Issues carry no order of their own beyond their priority label, so there is
 nothing to rank within a priority. The rank pass still raises blockers: save the
-listing per § Listing specs to pick, then run `specflow-preflight.py rank-plan
+listing per § `Listing specs to pick`, then run `specflow-preflight.py rank-plan
 --repo . --caller groom <listing>`. Blocker edges are the native dependencies
 the listing carries, on specs and on tickets. Its `raises` and `cycles` are read
 as on Jira. The pass then ends with `Ranking isn't available on github-issues:
@@ -207,33 +209,31 @@ yet.` before any read or write.
 ## Conventions
 
 - **Create an issue**: write the title to `.tfuk-specflow/tmp/<name>-title.txt`
-  with the Write tool, as the body is written, then build the request from both
-  files and send it. Neither the title nor the body reaches a command line:
+  with the Write tool, as the body is written, then publish it in one call.
+  Neither the title nor the body reaches a command line:
 
   ```bash
-  jq -n --rawfile title .tfuk-specflow/tmp/<name>-title.txt --rawfile body .tfuk-specflow/tmp/<name>.md \
-    --argjson labels '["<label>", …]' \
-    '{title: ($title | rtrimstr("\n")), body: $body, labels: $labels}' > .tfuk-specflow/tmp/github-issue.json
-  gh api --method POST repos/burythehammer/claude-code-plugins/issues --input .tfuk-specflow/tmp/github-issue.json > .tfuk-specflow/tmp/github-reply.json
-  jq '{number, id}' .tfuk-specflow/tmp/github-reply.json
+  GH_REPO=burythehammer/claude-code-plugins python3 <plugin-root>/scripts/specflow-github.py publish --title-file .tfuk-specflow/tmp/<name>-title.txt \
+    --body-file .tfuk-specflow/tmp/<name>.md --label <label> [--label …] \
+    [--type '<type name>'] [--milestone <name>] [--parent <spec-number>] \
+    [--blocked-by <m>,<m>]
   ```
 
-  A non-zero exit means no issue exists: report `gh`'s message, not the reply.
-  `number` is `<n>` for the calls below, and `id` is the new issue's database
-  id, which the links need. Then, for each as it applies:
+  It makes one `gh issue create` carrying the labels, the type, the parent and
+  the blockers, reads `parent` and `blockedBy` back, and prints `{"number": <n>,
+  "id": <id>}`, the one line it prints on success. `GH_REPO` pins the repository
+  as `-R` does for the other calls. A failure prints a message instead, and one
+  that names an issue means the issue exists: never re-run the create, or a
+  second issue follows. Publish blockers first, so each `<m>` is a real number.
+  Then, for each as it applies:
 
   - **Assignee**: `gh issue edit <n> -R burythehammer/claude-code-plugins --add-assignee "@me"`.
-  - **Parent**: `jq '{sub_issue_id: .id}' .tfuk-specflow/tmp/github-reply.json >
-    .tfuk-specflow/tmp/github-sub-issue.json`, then `gh api --method POST
-    repos/burythehammer/claude-code-plugins/issues/<spec-number>/sub_issues --input
-    .tfuk-specflow/tmp/github-sub-issue.json`.
-  - **Each blocker `<m>`**: `gh api repos/burythehammer/claude-code-plugins/issues/<m> --jq
-    '{issue_id: .id}' > .tfuk-specflow/tmp/github-blocked-by.json`, then `gh api
-    --method POST repos/burythehammer/claude-code-plugins/issues/<n>/dependencies/blocked_by --input
-    .tfuk-specflow/tmp/github-blocked-by.json`. Publish blockers first, so each
-    `<m>` is a real number.
-  - **Native type**, in `native` mode only: add `--arg type '<type name>'` to the
-    `jq` call and `type: $type` to its object, with the name from the map above.
+  - **Parent or blocker added later**: `GH_REPO=burythehammer/claude-code-plugins python3 <plugin-root>/scripts/specflow-github.py
+    link <n> [--parent <spec-number>] [--blocked-by <m>,<m>]`, the same verified
+    read-back, printing the same `{"number", "id"}`.
+  - **Native type**, in `native` mode only: pass `--type` with the name from the
+    map above. In `label` mode pass the `type:<spec_type>` label instead and no
+    `--type`.
 
   Bodies are markdown, passed by file so newlines and backticks survive the
   shell. Write each body file with the Write tool into `.tfuk-specflow/tmp/` of
@@ -303,10 +303,21 @@ read-modify-write on the whole body:
 
 ## Publish a spec
 
-The create under Create an issue, open, with the `status:ready` label, the
-`ready-for-agent` triage label, the `spec_type` carried per the mode above, and
-a `priority:<n>` label if priority is known. Two hard requirements on the body,
-whatever template the skill brought with it:
+The create under Create an issue, open, with the labels for the triage state
+the spec is published at, the `spec_type` carried per the mode above, and a
+`priority:<n>` label if priority is known. A pre-ready spec carries no
+`status:` label: its triage label alone is its state, and `status:ready` arrives
+when it reaches ready.
+
+| Published at | Labels |
+| --- | --- |
+| `needs-triage` | `needs-triage` |
+| `needs-clarify` | `needs-clarify` |
+| `needs-info` | `needs-info` |
+| `ready-for-agent` | `ready-for-agent`, `status:ready` |
+| `ready-for-human` | `ready-for-human`, `status:ready` |
+
+Two hard requirements on the body, whatever template the skill brought with it:
 
 1. An `## Acceptance criteria` task list (mechanics above). If the source
    template has no acceptance-criteria section (e.g. user stories and testing
@@ -331,8 +342,9 @@ them, blockers first. The structure is native, so nothing about the set lives in
 prose:
 
 - **Parent reference**: the ticket is a **sub-issue** of the spec. Link it at
-  creation with the parent call under Create an issue, or `gh issue edit <n>
-  --parent <spec-number>` afterwards. Read it back with `--json parent`. The
+  creation with `--parent` under `Create an issue`, or `GH_REPO=burythehammer/claude-code-plugins python3
+  <plugin-root>/scripts/specflow-github.py link
+  <n> --parent <spec-number>` afterwards. Read it back with `--json parent`. The
   spec body never lists its tickets: keeping a hand-written list beside a native
   one is how the two drift apart.
 - **Canonical set record**: the spec's own sub-issue list.
@@ -343,9 +355,11 @@ prose:
   `state`; `subIssuesSummary` gives `{completed, total, percentCompleted}`,
   which is set progress without a second call. List a spec's set this way —
   never by text search.
-- **Blocking edges**: native dependencies. The blocker calls under Create an
-  issue link them at creation, `gh issue edit <n> --add-blocked-by <m>` /
-  `--remove-blocked-by <m>` afterwards. Publish blockers first so the flags
+- **Blocking edges**: native dependencies. `--blocked-by` under Create an
+  issue links them at creation, `GH_REPO=burythehammer/claude-code-plugins python3
+  <plugin-root>/scripts/specflow-github.py link
+  <n> --blocked-by <m>` afterwards, and `gh issue edit <n> --remove-blocked-by
+  <m>` removes one. Publish blockers first so the flags
   can name real numbers. A ticket is **unblocked** when every entry in its
   `blockedBy` is closed:
 
@@ -376,11 +390,13 @@ One spec waits on another through the same native dependency a ticket uses,
 drawn between the two specs themselves. It needs no sub-issues on either side,
 so a spec still in the clarify queue can be ordered.
 
-- **Write one**: `gh issue edit <waiting spec> -R burythehammer/claude-code-plugins --add-blocked-by
-  <blocking spec>`. `--remove-blocked-by` removes it, as for a ticket.
+- **Write one**: `GH_REPO=burythehammer/claude-code-plugins python3
+  <plugin-root>/scripts/specflow-github.py link <waiting spec>
+  --blocked-by <blocking spec>`. `gh issue edit <waiting spec> -R burythehammer/claude-code-plugins
+  --remove-blocked-by <blocking spec>` removes it, as for a ticket.
 - **Read one**: `gh issue view <spec> -R burythehammer/claude-code-plugins --json blockedBy` lists
   the spec's blockers. Its nodes carry no parent, so read each entry's own
-  `--json parent`, as in § Telling a spec from a ticket: a null `parent` is a
+  `--json parent`, as in § `Telling a spec from a ticket`: a null `parent` is a
   spec blocker, cleared once that issue is closed.
 - **Never in prose.** An ordering written into a body ("pick after #12") is read
   by nothing. Add the dependency and remove the prose.
@@ -400,15 +416,20 @@ other: they are read together, and neither waits on the other. The relation is a
 
     - #12
 
-- **Write one**: edit both issues' bodies so each carries the section naming the
-  other, `gh issue edit <n> -R burythehammer/claude-code-plugins --body-file
-  .tfuk-specflow/tmp/<name>.md`, with the rest of the body left as it stands.
+- **Write one**: `GH_REPO=burythehammer/claude-code-plugins python3
+  <plugin-root>/scripts/specflow-github.py relate <a> <b>`. It
+  adds each to the other's section, creating it where absent, leaves the rest of
+  each body as it stands, skips a body that already has the entry, reads both
+  bodies back and prints `{"related": [<a>, <b>]}`. A failure names the issue
+  whose edit did not stick; re-run it, which changes only what is left.
 - **Read them**: `gh issue view <spec> -R burythehammer/claude-code-plugins --json body`, and the
   `#<n>` entries under `## Related specs`. Each is related, and the relation is
   symmetric, so a spec naming another counts even where the other does not name
   it back.
-- **Remove one**: take the entry out of both bodies. A section left with no
-  entries is removed with its heading.
+- **Remove one**: `GH_REPO=burythehammer/claude-code-plugins python3
+  <plugin-root>/scripts/specflow-github.py unrelate <a> <b>`,
+  verified the same way. A section left with no entries is removed with its
+  heading.
 - **A duplicate close draws none.** A duplicate is closed, not related (`Close a
   duplicate` above), so a duplicate's comment stays the one record of it.
 - **Relations stay after a close.** A closed related spec keeps its section, so
@@ -427,10 +448,11 @@ The PR a spec raised is recorded on the spec, as a comment whose first line is
 - **Skip a repeat**: write none where the newest already names the same PR and
   base. A changed base, or another PR, gets a new comment. Older ones stay.
 
-A recorded link counts only where all of it matches
-`^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~%-]+)*/pulls?/[0-9]+$`, which
-allows no whitespace, quotes, `;`, backticks or `$`. Anything else is no
-record, as the link reaches a command.
+A host with no PR link records the branch's name in its place, as `PR raised:
+<branch> into <base>.`. A recorded link counts only where all of it matches
+`^(https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~%-]+)*/pulls?/[0-9]+|[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9._-]+)*)$`,
+an https PR link or a branch name, which allows no whitespace, quotes, `;`,
+backticks or `$`. Anything else is no record, as the link reaches a command.
 
 ## Listing specs to pick
 
@@ -512,7 +534,7 @@ Used by `wayfinder`. Its labels are used verbatim, colon included:
   assignee — who to ask before working the effort. Its child tickets stay
   unassigned, or the frontier filter drops every candidate.
 - **Child ticket**: an ordinary issue labelled `wayfinder:<type>`, created as a
-  **sub-issue of the map** (the parent call under Create an issue, with the
+  **sub-issue of the map** (`--parent` under `Create an issue`, with the
   map's number), with native blocked-by edges exactly as in the ticket set above.
 - **Frontier query** — a map's children and a spec's tickets are structurally
   identical, so the map's label is what separates them. Read the map's own

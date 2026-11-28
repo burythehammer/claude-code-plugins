@@ -20,6 +20,7 @@ trunk it merges into.
    files, so neither reaches the command as text:
 
    ```bash
+   mkdir -p .tfuk-specflow/tmp
    jq -n --rawfile title .tfuk-specflow/tmp/pr-title.txt --rawfile body .tfuk-specflow/tmp/pr-body.md \
      --arg head '<branch>' --arg base '<trunk>' \
      '{title: ($title | rtrimstr("\n")), body: $body, head: $head, base: $base}' \
@@ -31,6 +32,7 @@ trunk it merges into.
    reply.
 
    ```bash
+   mkdir -p .tfuk-specflow/tmp
    gh api --method POST repos/{owner}/{repo}/pulls --input .tfuk-specflow/tmp/github-pr.json \
      > .tfuk-specflow/tmp/github-reply.json
    jq '{number, html_url}' .tfuk-specflow/tmp/github-reply.json
@@ -52,6 +54,26 @@ trunk it merges into.
 commands above, with `<branch>` and `<trunk>` filled in, and the follow-up
 edits, for the user to run.
 
+`/pick`'s spec PRs are raised ready, never a draft: only `Raise a draft PR`
+raises one.
+
+## Raise a draft PR
+
+For a one-release epic's PR, which stays a draft until every spec has landed.
+It is `Raise a PR`, with the create's request carrying `draft: true`, so
+step 1 builds it this way and the rest of `Raise a PR` follows unchanged:
+
+```bash
+mkdir -p .tfuk-specflow/tmp
+jq -n --rawfile title .tfuk-specflow/tmp/pr-title.txt --rawfile body .tfuk-specflow/tmp/pr-body.md \
+  --arg head '<branch>' --arg base '<trunk>' \
+  '{title: ($title | rtrimstr("\n")), body: $body, head: $head, base: $base, draft: true}' \
+  > .tfuk-specflow/tmp/github-pr.json
+```
+
+The PR is marked ready through `Update a PR`'s step 3, which runs where the
+verdict's `draft` is true.
+
 ## Update a PR
 
 For a branch whose PR is already open. It rewrites the PR's title and body from
@@ -61,6 +83,7 @@ in `.tfuk-specflow/tmp/pr-state.json`, from `A PR's state`.
 1. Build the update's request from the title and body:
 
    ```bash
+   mkdir -p .tfuk-specflow/tmp
    jq -n --rawfile title .tfuk-specflow/tmp/pr-title.txt --rawfile body .tfuk-specflow/tmp/pr-body.md \
      '{title: ($title | rtrimstr("\n")), body: $body}' \
      > .tfuk-specflow/tmp/github-pr-update.json
@@ -69,11 +92,13 @@ in `.tfuk-specflow/tmp/pr-state.json`, from `A PR's state`.
 2. Send it. A non-zero exit means the PR was not updated: report `gh`'s message.
 
    ```bash
+   mkdir -p .tfuk-specflow/tmp
    gh api --method PATCH repos/{owner}/{repo}/pulls/<pr> --input .tfuk-specflow/tmp/github-pr-update.json \
      > .tfuk-specflow/tmp/github-reply.json
    ```
 
-3. Where the verdict's `draft` is true, mark the PR ready:
+3. Where the verdict's `draft` is true, mark the PR ready, unless the caller is
+   keeping it a draft (an epic's PR before its last spec lands):
 
    ```bash
    gh pr ready <pr>
@@ -84,34 +109,25 @@ in `.tfuk-specflow/tmp/pr-state.json`, from `A PR's state`.
 
 ## Watch CI
 
-- **Start the watch**, in the background. `<sha>` is the PR's head commit:
-  `git rev-parse <branch>`, read after the push. Every 20 seconds it reads the
-  PR's checks and the Actions runs on that commit. It stops once a check has
-  failed, once no check is pending and every run is completed, or after 40
-  minutes. A poll whose `gh` call fails or gives no JSON is not settled, and
-  the watch carries on. No checks yet is not settled either: a chained job is
-  queued only once the jobs before it finish. The log keeps only the exit
-  status, 0 when settled and 1 at the time limit:
+- **Start the watch**, in the background. `<pr>` is the PR's number. It waits
+  through this host until the PR's CI has settled and its mergeability is
+  known, at most 40 minutes, then prints one JSON verdict: `green` (with
+  `merge_methods`), `red` (with its `failed` checks), `conflicts`, `no-checks`,
+  `timeout`, `merged` or `closed`. `<plugin-root>` is the plugin root the skill
+  gave you:
 
   ```bash
-  sleep 30; n=0; st=1; while [ $n -lt 120 ]; do
-    gh pr checks <pr> --json bucket > .tfuk-specflow/tmp/ci-poll-checks.json 2>/dev/null
-    gh run list --commit <sha> --limit 50 --json status > .tfuk-specflow/tmp/ci-poll-runs.json 2>/dev/null
-    jq -s -e 'length == 2 and (.[0] | type == "array") and (.[1] | type == "array") and (any(.[0][]; .bucket == "fail") or ((.[0] | length) > 0 and all(.[0][]; .bucket != "pending") and all(.[1][]; .status == "completed")))' \
-      .tfuk-specflow/tmp/ci-poll-checks.json .tfuk-specflow/tmp/ci-poll-runs.json > /dev/null 2>&1 && st=0 && break
-    (( n++ )); sleep 20
-  done
-  echo "exit $st" > .tfuk-specflow/tmp/ci-watch.log
+  python3 <plugin-root>/scripts/specflow-preflight.py watch ci <pr> --repo . --caller pick
   ```
 
-- **Save the checks** when it wakes. The watch's log reads `exit 0` once it
-  has settled, red included, and `exit 1` only when the 40-minute limit passed
-  with CI still running or not yet started. Save the checks, then the head
-  commit's Actions runs on a line after them, so a run still in progress reads
-  as pending. `gh pr checks` itself exits non-zero on red or no CI, which is
-  expected, and the save carries on whatever its exit:
+- **Save the checks** only on `red`, for `ci-verdict`'s re-run with the trunk's
+  runs (the watch does not read them). `<sha>` is the PR's head commit:
+  `git rev-parse <branch>`. Save the checks, then the head commit's Actions
+  runs on a line after them. `gh pr checks` itself exits non-zero on red, which
+  is expected, and the save carries on whatever its exit:
 
   ```bash
+  mkdir -p .tfuk-specflow/tmp
   gh pr checks <pr> --json name,bucket,workflow,link \
     > .tfuk-specflow/tmp/ci-checks.json 2>&1
   gh run list --commit <sha> --limit 50 --json status 2>/dev/null | jq -c '{runs: .}' \
@@ -129,12 +145,26 @@ in `.tfuk-specflow/tmp/pr-state.json`, from `A PR's state`.
   Empty the file once, then append each read to it:
 
   ```bash
+  mkdir -p .tfuk-specflow/tmp
   : > .tfuk-specflow/tmp/main-runs.json
   ```
 
   ```bash
+  mkdir -p .tfuk-specflow/tmp
   gh run list --branch <trunk> --workflow '<workflow>' --limit 1 \
     --json workflowName,status,conclusion,url >> .tfuk-specflow/tmp/main-runs.json 2>&1
+  ```
+
+## Watch for a merge
+
+- **Start the merge watch**, in the background. `<ids>` is the open spec PRs'
+  numbers, separated by spaces. It waits through this host until any of them is
+  no longer open, at most 60 minutes, then prints one JSON verdict:
+  `left-open` with `left`, each PR that left open and whether it `merged` or
+  `closed`, or `timeout` with `open`:
+
+  ```bash
+  python3 <plugin-root>/scripts/specflow-preflight.py watch merge <ids> --repo . --caller pick
   ```
 
 ## A PR's state
@@ -144,6 +174,7 @@ reads it at its entry, and a re-run of the watch reads it to re-arm. `<pr>` for
 the watch and the update is the `number` here:
 
 ```bash
+mkdir -p .tfuk-specflow/tmp
 gh pr view <branch> --json number,state,url,headRefOid,baseRefName,isDraft > .tfuk-specflow/tmp/pr-state.json 2>&1
 ```
 
@@ -152,12 +183,14 @@ it whatever its branch is called or has become. `<url>` is the recorded link.
 The reply has the same fields, and `pr-state` reads it the same way:
 
 ```bash
+mkdir -p .tfuk-specflow/tmp
 gh pr view <url> --json number,state,url,headRefOid,baseRefName,isDraft > .tfuk-specflow/tmp/pr-state.json 2>&1
 ```
 
 ## Merge settings and mergeability
 
 ```bash
+mkdir -p .tfuk-specflow/tmp
 gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed \
   > .tfuk-specflow/tmp/merge-settings.json
 gh pr view <pr> --json mergeable,mergeStateStatus,isDraft > .tfuk-specflow/tmp/mergeable.json 2>&1
