@@ -45,6 +45,16 @@
       },
       "source": "./plugins/hemingway",
       "category": "writing"
+    },
+    {
+      "name": "openspec-corpus",
+      "description": "Document what an existing app does today as an OpenSpec corpus, one capability spec at a time, marking known gaps and flagging where its sources disagree.",
+      "version": "0.1.0",
+      "author": {
+        "name": "burythehammer"
+      },
+      "source": "./plugins/openspec-corpus",
+      "category": "documentation"
     }
   ]
 }

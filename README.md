@@ -12,6 +12,7 @@ Each plugin is a set of Markdown skills that Claude Code loads at runtime — th
 | [repo-wiki](#repo-wiki) | Maintain structured per-project wikis in Outline, GitHub or Forgejo |
 | [claude-md-slim](#claude-md-slim) | Audit and slim down bloated CLAUDE.md files with progressive disclosure |
 | [hemingway](#hemingway) | Copy-edit for clarity, directness, and economy of words |
+| [openspec-corpus](#openspec-corpus) | Document what an existing app does today as an OpenSpec corpus |
 
 ### terraform-migration
 
@@ -62,6 +63,15 @@ Rigorous copy-editing skill inspired by Hemingway's principles: clarity, directn
 - Specialized modes for product marketing, technical specs, technical blogs, SEO blogs, and de-slopping AI text
 - Trigger-gated mode files loaded only when their trigger phrase appears in the request
 
+### openspec-corpus
+
+Documents what an existing app does today as an [OpenSpec](https://github.com/Fission-AI/OpenSpec) corpus: a set of capability specs in `openspec/specs/<capability>/spec.md`, each describing current behaviour as grounding for a redesign or a newcomer. Nothing in a corpus is a proposal.
+
+- `/openspec-corpus:openspec-corpus outline` charts the outline: the capabilities, their requirement titles, and what is left out
+- `/openspec-corpus:openspec-corpus <capability>` drafts one capability spec per session, marking known gaps and flagging where sources disagree
+- Validates each spec strictly with the OpenSpec validator, pinned to `@fission-ai/openspec@2.2.0`
+- Invoked by hand only: the skill sets `disable-model-invocation`
+
 ## Installation
 
 Add the marketplace inside an interactive Claude Code session:
@@ -77,6 +87,7 @@ Then install the plugins you want:
 /plugin install repo-wiki@burythehammer-claude-code-plugins
 /plugin install claude-md-slim@burythehammer-claude-code-plugins
 /plugin install hemingway@burythehammer-claude-code-plugins
+/plugin install openspec-corpus@burythehammer-claude-code-plugins
 ```
 
 ## Local development
