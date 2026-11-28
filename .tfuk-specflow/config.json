@@ -38,6 +38,13 @@
       "path": ".claude/worktrees"
     }
   },
+  "knowledge_base": {
+    "github-wiki": {
+      "remote": "git@github.com:burythehammer/claude-code-plugins.wiki.git"
+    },
+    "guard_terms": [],
+    "kind": "github-wiki"
+  },
   "prd": {
     "backend": "file",
     "file": {

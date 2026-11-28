@@ -58,6 +58,11 @@ by `implement-spec`, `tdd`, and `code-review`. See `docs/agents/conventions.md`.
 Glossary and ADR locations for domain-modelling skills. See
 `docs/agents/domain.md`.
 
+### Knowledge base
+
+The repo's compiled knowledge base, kept in its GitHub wiki. See
+`docs/agents/knowledge-base.md`.
+
 <!-- tfuk-specflow:agent-skills:end -->
 
 <!-- tfuk-specflow:start -->
@@ -65,9 +70,9 @@ Glossary and ADR locations for domain-modelling skills. See
 ## tfuk-specflow
 
 This repo uses `tfuk-specflow` for feature-spec management. Specs
-live in GitHub issues on `burythehammer/claude-code-plugins`; the active-spec marker is
-`.tfuk-specflow/active`; plugin config is `.tfuk-specflow/config.json`. Re-run
-`/tfuk-specflow:config` to change settings. Run
-`/tfuk-specflow:help` for the full skill list.
+live in GitHub issues on `burythehammer/claude-code-plugins`;
+the active-spec marker is `.tfuk-specflow/active`; plugin config is
+`.tfuk-specflow/config.json`. Re-run `/tfuk-specflow:config` to change settings.
+Run `/tfuk-specflow:help` for the full skill list.
 
 <!-- tfuk-specflow:end -->
